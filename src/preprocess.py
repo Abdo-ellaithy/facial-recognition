@@ -60,18 +60,33 @@ class HaarFaceDetector:
         self._min_face_size = min_face_size
 
     def detect_largest_face(self, rgb_image: np.ndarray) -> BoundingBox | None:
+        img_h, img_w = rgb_image.shape[:2]
         gray = cv2.cvtColor(rgb_image, cv2.COLOR_RGB2GRAY)
         gray = cv2.equalizeHist(gray)
+
+        # Pad borders so tightly framed faces (e.g., LFW) still match Haar features
+        pad = max(16, int(round(0.20 * min(img_h, img_w))))
+        padded = cv2.copyMakeBorder(gray, pad, pad, pad, pad, cv2.BORDER_REPLICATE)
+
         faces = self._cascade.detectMultiScale(
-            gray,
-            scaleFactor=1.1,
-            minNeighbors=5,
+            padded,
+            scaleFactor=1.05,
+            minNeighbors=4,
             minSize=self._min_face_size,
         )
         if len(faces) == 0:
             return None
-        x, y, w, h = max(faces, key=lambda box: int(box[2]) * int(box[3]))
-        return int(x), int(y), int(w), int(h)
+
+        px, py, pw, ph = max(faces, key=lambda box: int(box[2]) * int(box[3]))
+        x1 = max(0, int(px) - pad)
+        y1 = max(0, int(py) - pad)
+        x2 = min(img_w, int(px + pw) - pad)
+        y2 = min(img_h, int(py + ph) - pad)
+        w = x2 - x1
+        h = y2 - y1
+        if w <= 0 or h <= 0:
+            return None
+        return x1, y1, w, h
 
 
 class MTCNNFaceDetector:
@@ -275,6 +290,7 @@ def stratified_split_dataset(
     val_ratio: float = 0.15,
     test_ratio: float = 0.15,
     random_seed: int = 42,
+    drop_sparse_classes: bool = True,
 ) -> dict[str, dict[str, list[Path]]]:
     """Split cropped face images into stratified train/val/test folders."""
     total_ratio = train_ratio + val_ratio + test_ratio
@@ -291,10 +307,21 @@ def stratified_split_dataset(
         cls: len(imgs) for cls, imgs in class_to_images.items() if len(imgs) < 3
     }
     if too_small:
-        raise ValueError(
-            "Every class must have at least 3 cropped images for train/val/test split. "
-            f"Too few samples in: {too_small}"
+        if not drop_sparse_classes:
+            raise ValueError(
+                "Every class must have at least 3 cropped images for train/val/test split. "
+                f"Too few samples in: {too_small}"
+            )
+        logger.warning(
+            "Dropping %d classes with < 3 cropped images before splitting: %s",
+            len(too_small),
+            too_small,
         )
+        class_to_images = {
+            cls: imgs for cls, imgs in class_to_images.items() if len(imgs) >= 3
+        }
+        if not class_to_images:
+            raise RuntimeError("No classes with >= 3 cropped images remain for splitting.")
 
     min_count = min(len(imgs) for imgs in class_to_images.values())
     if min_count >= 7:
