@@ -17,6 +17,7 @@ data/processed/*
 !data/processed/.gitkeep
 data/dataset_summary.json
 artifacts/
+results/
 *.pt
 *.pth
 *.onnx
