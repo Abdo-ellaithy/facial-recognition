@@ -21,7 +21,7 @@ class FacePredictor:
         )
 
         paths = PathConfig()
-        model_path = paths.artifacts_dir / "custom_best.pt"
+        model_path = paths.artifacts_dir / "tuning" / "mobilenet_v2_tl" / "mobilenet_v2_best.pt"
 
         checkpoint = torch.load(
             model_path,
