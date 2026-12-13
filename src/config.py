@@ -27,6 +27,7 @@ class PathConfig:
     val_dir: Path = PROJECT_ROOT / "data" / "processed" / "val"
     test_dir: Path = PROJECT_ROOT / "data" / "processed" / "test"
     summary_path: Path = PROJECT_ROOT / "data" / "dataset_summary.json"
+    artifacts_dir: Path = PROJECT_ROOT / "artifacts"
 
 
 @dataclass(frozen=True)
@@ -57,3 +58,18 @@ class PreprocessConfig:
     random_seed: int = 42
     mean: tuple[float, float, float] = IMAGENET_MEAN
     std: tuple[float, float, float] = IMAGENET_STD
+
+
+@dataclass(frozen=True)
+class TrainConfig:
+    """Hyperparameters for model training and transfer learning."""
+
+    epochs: int = 20
+    learning_rate: float = 1e-3
+    weight_decay: float = 1e-4
+    dropout: float = 0.5
+    patience: int = 5
+    pretrained: bool = True
+    freeze_backbone: bool = True
+    class_weights: bool = True
+    random_seed: int = 42
