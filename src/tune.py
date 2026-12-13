@@ -12,16 +12,18 @@ from __future__ import annotations
 
 import argparse
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from pathlib import Path
 
 import torch
 from sklearn.metrics import accuracy_score
 from torch import nn
+from torch.utils.data import DataLoader
+from torchvision import datasets
 
 from src.config import PathConfig, PreprocessConfig, TrainConfig
-from src.preprocess import create_dataloaders
-from src.train import compute_class_weights, load_checkpoint, run_epoch, train_model
+from src.preprocess import build_transforms, create_dataloaders
+from src.train import load_checkpoint, train_model
 from src.utils import setup_logger
 
 logger = setup_logger(__name__)
@@ -142,6 +144,36 @@ def diagnose_fit(
     )
 
 
+@torch.no_grad()
+def measure_split_accuracy(
+    model: nn.Module,
+    split_dir: Path,
+    image_size: tuple[int, int],
+    batch_size: int,
+    device: str | torch.device,
+    num_workers: int = 0,
+) -> float:
+    """Accuracy on a split with the deterministic eval transform.
+
+    The training DataLoader applies random augmentation and shuffling, so
+    measuring train accuracy through it understates the true value and can
+    make the fit diagnosis report Underfitting by mistake.
+    """
+    _, eval_tf = build_transforms(image_size=image_size)
+    dataset = datasets.ImageFolder(root=str(split_dir), transform=eval_tf)
+    loader = DataLoader(
+        dataset, batch_size=batch_size, shuffle=False, num_workers=num_workers
+    )
+    dev = torch.device(device)
+    model = model.to(dev).eval()
+    y_true: list[int] = []
+    y_pred: list[int] = []
+    for images, labels in loader:
+        y_pred.extend(model(images.to(dev)).argmax(dim=1).cpu().tolist())
+        y_true.extend(labels.tolist())
+    return float(accuracy_score(y_true, y_pred))
+
+
 def format_tuning_table(rows: list[dict[str, object]]) -> str:
     """Format experiment results as a Markdown comparison table."""
     lines = [
@@ -213,17 +245,11 @@ def run_tuning_experiments(
             device=dev,
         )
 
-        # Measure Train Accuracy on the restored best checkpoint for accurate fit diagnosis
+        # Train accuracy on the restored best checkpoint, WITHOUT augmentation.
         best_model, _ = load_checkpoint(Path(result["checkpoint"]), device=str(dev))
-        criterion = nn.CrossEntropyLoss(
-            weight=compute_class_weights(
-                dataloaders["train"].dataset.targets, len(class_names)
-            ).to(dev)
+        train_acc = measure_split_accuracy(
+            best_model, paths.train_dir, image_size, exp.batch_size, dev, num_workers
         )
-        _, y_train_true, y_train_pred = run_epoch(
-            best_model, dataloaders["train"], criterion, dev
-        )
-        train_acc = float(accuracy_score(y_train_true, y_train_pred))
         val_acc = float(result["val"]["accuracy"])
         test_acc = float(result["test"]["accuracy"])
         diagnosis = diagnose_fit(train_acc, val_acc, test_acc)

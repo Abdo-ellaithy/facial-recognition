@@ -28,6 +28,7 @@ from torch.utils.data import DataLoader
 from src.config import IMAGENET_MEAN, IMAGENET_STD, PathConfig, PreprocessConfig
 from src.model import MODEL_NAMES, create_model
 from src.preprocess import create_dataloaders
+from src.tune import diagnose_fit, measure_split_accuracy
 from src.utils import setup_logger
 
 logger = setup_logger(__name__)
@@ -365,6 +366,33 @@ def evaluate_model(
     return summary
 
 
+def run_fit_diagnosis(
+    model: nn.Module,
+    paths: PathConfig,
+    image_size: tuple[int, int],
+    batch_size: int,
+    device: str | torch.device,
+    test_acc: float,
+    num_workers: int = 0,
+) -> dict[str, float]:
+    """Measure train/val accuracy for ``model`` and print the fit diagnosis."""
+    train_acc = measure_split_accuracy(
+        model, paths.train_dir, image_size, batch_size, device, num_workers
+    )
+    val_acc = measure_split_accuracy(
+        model, paths.val_dir, image_size, batch_size, device, num_workers
+    )
+    diagnosis = diagnose_fit(train_acc, val_acc, test_acc)
+    print("=== Fit Diagnosis ===")
+    print(f"Train Acc: {train_acc:.2%} | Val Acc: {val_acc:.2%} | Test Acc: {test_acc:.2%}")
+    print(f"Status: {diagnosis.status} (train-val gap {diagnosis.train_val_gap:+.2%})")
+    print("Recommendations:")
+    for idx, rec in enumerate(diagnosis.recommendations, start=1):
+        print(f"  {idx}. {rec}")
+    print()
+    return {"train": train_acc, "val": val_acc, "test": test_acc}
+
+
 def parse_args() -> argparse.Namespace:
     """Parse CLI arguments for test-set evaluation."""
     paths = PathConfig()
@@ -390,6 +418,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--output-dir", type=Path, default=paths.results_dir)
     parser.add_argument(
         "--device", default="cuda" if torch.cuda.is_available() else "cpu"
+    )
+    parser.add_argument(
+        "--diagnose",
+        action="store_true",
+        help="Also measure train/val accuracy (no augmentation) and diagnose over/underfitting.",
     )
     parser.add_argument(
         "--show",
@@ -433,7 +466,7 @@ def main() -> None:
             f"Checkpoint classes {class_names} do not match test dataset classes {loader_classes}."
         )
 
-    evaluate_model(
+    summary = evaluate_model(
         model=model,
         test_loader=dataloaders["test"],
         class_names=class_names,
@@ -444,6 +477,12 @@ def main() -> None:
         max_misclassified=args.max_misclassified,
         show=args.show,
     )
+
+    if args.diagnose:
+        run_fit_diagnosis(
+            model, paths, resolved_size, args.batch_size, args.device,
+            float(summary["test_accuracy"]), args.num_workers,
+        )
 
 
 if __name__ == "__main__":
