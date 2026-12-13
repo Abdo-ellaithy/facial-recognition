@@ -166,6 +166,27 @@ python -m src.tune --custom-only --epochs 5
 - Writes `results/tuning_comparison.md` and `results/tuning_comparison.json`.
 - Checkpoints go to `artifacts/tuning/<preset>/`.
 
+## Step 6: Run the Face Recognition Demo (Task 4)
+
+The demo uses the MobileNetV2 checkpoint from Step 5, so run that first:
+
+```bash
+python -m src.tune   # trains all presets, including the MobileNetV2 one
+```
+
+Make sure `artifacts/tuning/mobilenet_v2_tl/mobilenet_v2_best.pt` exists, then:
+
+```bash
+# Web app: upload an image and see the recognized name and confidence
+streamlit run app.py
+
+# Webcam: live recognition from your camera (press Q to quit)
+python webcam_demo.py
+```
+
+- Faces with confidence below 70% are shown as `Unknown`.
+- `streamlit` is installed by `pip install -r requirements.txt`.
+
 ## Running Tests
 
 ```bash
