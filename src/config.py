@@ -28,6 +28,8 @@ class PathConfig:
     test_dir: Path = PROJECT_ROOT / "data" / "processed" / "test"
     summary_path: Path = PROJECT_ROOT / "data" / "dataset_summary.json"
     artifacts_dir: Path = PROJECT_ROOT / "artifacts"
+    models_dir: Path = PROJECT_ROOT / "models"
+    results_dir: Path = PROJECT_ROOT / "results"
 
 
 @dataclass(frozen=True)
